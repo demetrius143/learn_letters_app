@@ -1,0 +1,271 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { languagePacks, type LanguageCode, type LetterEntry } from './data/languages'
+import { matchSpokenLetter } from './composables/answerMatcher'
+import { listen, speak, stopSpeaking } from './composables/speech'
+
+type GameState = 'start' | 'ready' | 'listening' | 'checking' | 'wrong' | 'correct'
+
+const language = ref<LanguageCode>('en')
+const state = ref<GameState>('start')
+const score = ref(0)
+const current = ref<LetterEntry | null>(null)
+const lastTranscript = ref('')
+const errorMessage = ref('')
+const roundKey = ref(0)
+const pack = computed(() => languagePacks[language.value])
+const copy = computed(() => pack.value.copy)
+const isCelebrating = computed(() => state.value === 'correct')
+
+let feedbackTimer: ReturnType<typeof setTimeout> | undefined
+let nextTimer: ReturnType<typeof setTimeout> | undefined
+
+const shuffledLetters = ref<LetterEntry[]>([])
+const letterIndex = ref(0)
+
+function clearTimers() {
+  if (feedbackTimer) clearTimeout(feedbackTimer)
+  if (nextTimer) clearTimeout(nextTimer)
+}
+
+function makeDeck() {
+  const deck = [...pack.value.letters]
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+  shuffledLetters.value = deck
+  letterIndex.value = 0
+  current.value = deck[0]
+}
+
+function startGame() {
+  clearTimers()
+  void stopSpeaking()
+  score.value = 0
+  lastTranscript.value = ''
+  errorMessage.value = ''
+  makeDeck()
+  state.value = 'ready'
+  roundKey.value++
+}
+
+function nextLetter() {
+  if (!shuffledLetters.value.length) return
+  letterIndex.value++
+  if (letterIndex.value >= shuffledLetters.value.length) {
+    makeDeck()
+  } else {
+    current.value = shuffledLetters.value[letterIndex.value]
+  }
+  state.value = 'ready'
+  lastTranscript.value = ''
+  roundKey.value++
+}
+
+async function speakPraise() {
+  await speak(copy.value.goodJob, pack.value.locale)
+}
+
+async function handleCorrect() {
+  state.value = 'correct'
+  score.value++
+  void speakPraise()
+  nextTimer = setTimeout(nextLetter, 1900)
+}
+
+function handleIncorrect() {
+  state.value = 'wrong'
+  feedbackTimer = setTimeout(() => {
+    if (state.value === 'wrong') state.value = 'ready'
+  }, 1250)
+}
+
+async function startListening() {
+  if (!current.value || state.value === 'listening' || state.value === 'checking') return
+  clearTimers()
+  errorMessage.value = ''
+  lastTranscript.value = ''
+  state.value = 'listening'
+
+  try {
+    const transcripts = await listen(pack.value.locale)
+    lastTranscript.value = transcripts[0] ?? ''
+    if (!transcripts.length) {
+      errorMessage.value = copy.value.error
+      state.value = 'ready'
+      return
+    }
+
+    state.value = 'checking'
+    const result = matchSpokenLetter(transcripts, current.value, pack.value)
+    // Brief checking state prevents the UI from feeling like an instant binary test.
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    if (result.correct) await handleCorrect()
+    else handleIncorrect()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (message === 'permission-denied') errorMessage.value = copy.value.permission
+    else if (message === 'recognition-unavailable') errorMessage.value = copy.value.unavailable
+    else errorMessage.value = copy.value.error
+    state.value = 'ready'
+  }
+}
+
+function selectLanguage(value: string) {
+  language.value = value as LanguageCode
+  if (state.value !== 'start') startGame()
+}
+
+function restart() {
+  startGame()
+}
+
+watch(language, () => {
+  void stopSpeaking()
+})
+
+onBeforeUnmount(() => {
+  clearTimers()
+  void stopSpeaking()
+})
+</script>
+
+<template>
+  <main class="app-shell" :class="`lang-${language}`">
+    <div class="sky sky-one"></div>
+    <div class="sky sky-two"></div>
+    <div class="sun-glow"></div>
+
+    <header class="topbar">
+      <div class="brand-mark" aria-label="Letter Game">
+        <span class="brand-star">✦</span>
+        <span class="brand-name">{{ copy.title }}</span>
+      </div>
+
+      <div v-if="state !== 'start'" class="score-pill" aria-label="Score">
+        <span class="score-star">★</span>
+        <span class="score-value">{{ score }}</span>
+      </div>
+    </header>
+
+    <section v-if="state === 'start'" class="start-screen">
+      <div class="hero-copy">
+        <div class="eyebrow">★ PLAY • SAY • LEARN ★</div>
+        <h1>{{ copy.title }}</h1>
+        <p>{{ copy.subtitle }}</p>
+      </div>
+
+      <div class="mascot-scene" aria-hidden="true">
+        <div class="rainbow"></div>
+        <div class="mascot">
+          <div class="fox-ear ear-left"></div>
+          <div class="fox-ear ear-right"></div>
+          <div class="fox-head">
+            <div class="fox-eye eye-left"></div>
+            <div class="fox-eye eye-right"></div>
+            <div class="fox-cheek cheek-left"></div>
+            <div class="fox-cheek cheek-right"></div>
+            <div class="fox-muzzle"></div>
+            <div class="fox-nose"></div>
+            <div class="fox-smile"></div>
+          </div>
+          <div class="fox-body"></div>
+          <div class="fox-tail"></div>
+        </div>
+        <span class="float-star star-a">✦</span>
+        <span class="float-star star-b">✧</span>
+        <span class="float-star star-c">✦</span>
+      </div>
+
+      <div class="start-controls">
+        <label class="language-label" for="language">{{ copy.chooseLanguage }}</label>
+        <select id="language" :value="language" @change="selectLanguage(($event.target as HTMLSelectElement).value)">
+          <option value="en">🇬🇧 English</option>
+          <option value="sl">🇸🇮 Slovenščina</option>
+          <option value="bg">🇧🇬 Български</option>
+          <option value="de">🇩🇪 Deutsch</option>
+        </select>
+        <button class="start-button" @click="startGame">
+          <span class="play-icon">▶</span>
+          {{ copy.start }}
+        </button>
+        <p class="tiny-note">A little voice adventure!</p>
+      </div>
+    </section>
+
+    <section v-else class="game-screen">
+      <div class="progress-label">
+        <span class="progress-dot"></span>
+        <span>{{ copy.listenHint }}</span>
+        <span class="progress-dot"></span>
+      </div>
+
+      <Transition name="letter-swap" mode="out-in">
+        <div :key="roundKey" class="letter-card" :class="{ 'card-celebrate': isCelebrating }">
+          <div class="card-corner corner-one">✦</div>
+          <div class="card-corner corner-two">✦</div>
+          <span class="big-letter">{{ current?.char }}</span>
+          <div class="card-sparkle">✧</div>
+        </div>
+      </Transition>
+
+      <div class="interaction-area">
+        <Transition name="fade" mode="out-in">
+          <div v-if="state === 'listening' || state === 'checking'" key="listening" class="listening-panel">
+            <div class="mic-orbit">
+              <span class="orbit orbit-one"></span>
+              <span class="orbit orbit-two"></span>
+              <div class="mic-circle"><span class="mic-icon">🎙</span></div>
+            </div>
+            <strong>{{ state === 'checking' ? copy.thinking : copy.listening }}</strong>
+            <div class="sound-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+
+          <div v-else-if="state === 'wrong'" key="wrong" class="feedback-panel wrong-panel">
+            <span class="feedback-icon">↻</span>
+            <strong>{{ copy.tryAgain }}</strong>
+          </div>
+
+          <div v-else-if="state === 'correct'" key="correct" class="feedback-panel correct-panel">
+            <span class="feedback-icon">✓</span>
+            <strong>{{ copy.correct }}</strong>
+            <span class="praise">{{ copy.goodJob }}</span>
+          </div>
+
+          <button v-else key="prompt" class="prompt-button" @click="startListening">
+            <span class="prompt-mic">🎙</span>
+            <span>{{ copy.prompt }}</span>
+            <span class="prompt-arrow">➜</span>
+          </button>
+        </Transition>
+
+        <p v-if="errorMessage" class="error-message" role="status">{{ errorMessage }}</p>
+        <button v-if="errorMessage" class="retry-button" @click="startListening">{{ copy.speakAgain }}</button>
+      </div>
+
+      <div class="bottom-actions">
+        <button class="small-action" @click="restart" aria-label="Restart game">
+          <span>↻</span> Restart
+        </button>
+        <div class="round-dots">
+          <i v-for="n in 3" :key="n" :class="{ active: n === ((letterIndex % 3) + 1) }"></i>
+        </div>
+        <button class="small-action" @click="state = 'start'; score = 0; clearTimers()" aria-label="Change language">
+          <span>文</span> Language
+        </button>
+      </div>
+    </section>
+
+    <div v-if="isCelebrating" class="fireworks" aria-hidden="true">
+      <span v-for="n in 26" :key="n" class="spark" :style="{ '--i': n }"></span>
+      <div class="confetti confetti-one"></div>
+      <div class="confetti confetti-two"></div>
+      <div class="confetti confetti-three"></div>
+    </div>
+
+    <div class="hills hill-back"></div>
+    <div class="hills hill-front"></div>
+    <footer class="footer-clouds"><span>☁</span><span>☁</span></footer>
+  </main>
+</template>
