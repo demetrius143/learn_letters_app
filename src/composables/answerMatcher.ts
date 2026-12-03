@@ -14,11 +14,14 @@ export function normalizeSpeech(value: string): string {
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss')
     .normalize('NFD')
-    .replace(/\\p{Diacritic}/gu, '')
+    // Fold Latin accents (č→c, é→e) but keep Cyrillic letters that are letters
+    // in their own right (й, ё), which NFD also splits into base + mark.
+    .replace(/(?<=[a-z])\p{Diacritic}+/gu, '')
+    .normalize('NFC')
     .replace(/[’'`]/g, '')
     .replace(/[^a-zа-яё]+/giu, ' ')
     .trim()
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
 }
 
 function levenshtein(a: string, b: string): number {
@@ -70,10 +73,11 @@ export function matchSpokenLetter(
       for (const alias of candidate.aliases) {
         let score = 0
         if (normalized === alias) score = 1
+        else if (alias.includes(' ') && ` ${normalized} `.includes(` ${alias} `)) score = 0.995
         else if (tokens.includes(alias)) score = 0.99
         else if (alias.length >= 2 && normalized.length >= 2) {
-          score = similarity(normalized, alias)
-          if (score >= 0.78) score *= 0.92
+          const fuzzy = similarity(normalized, alias)
+          if (fuzzy >= 0.78) score = fuzzy * 0.92
         }
         if (score > best.score) best = { entry: candidate.entry, score, transcript: raw }
       }
