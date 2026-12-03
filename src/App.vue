@@ -246,7 +246,9 @@ function restart() {
 function openNameDialog() {
   nameDraft.value = playerName.value
   nameDialogOpen.value = true
-  void nextTick(() => nameInput.value?.focus())
+  // preventScroll: focusing must never scroll the fixed-height shell, which
+  // would push the topbar (and score) out of view.
+  void nextTick(() => nameInput.value?.focus({ preventScroll: true }))
 }
 
 function closeNameDialog() {
@@ -276,6 +278,8 @@ watch(language, () => {
 watch(state, (value) => {
   if (value !== 'listening' && value !== 'checking') showListeningUi.value = false
   window.scrollTo(0, 0)
+  const shell = document.querySelector('.app-shell')
+  if (shell instanceof HTMLElement) shell.scrollTop = 0
 })
 
 onBeforeUnmount(() => {

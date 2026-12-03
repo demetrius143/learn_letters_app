@@ -184,13 +184,22 @@ sharpening thresholds without a real `sl-SI` ASR sample set.
 
 ## UI invariants (style.css)
 
-- The page must **never scroll**: `html, body` are `overflow: hidden`, `.app-shell`
-  is exactly `height: 100dvh`. The score pill must stay visible on every screen.
+- The page must **never scroll**: `html, body` and `.app-shell` use
+  `overflow: hidden; overflow: clip` and `.app-shell` is exactly `height: 100dvh`.
+  `clip` matters: with plain `hidden` the shell is still programmatically
+  scrollable, and an input focus or an oversized feedback panel can leave
+  `scrollTop > 0`, which pushes the topbar (and score) out of view. Name input
+  focus uses `preventScroll: true`, and `watch(state)` resets the shell scroll.
+  The score pill must stay visible on every screen.
 - `.letter-card` is a flexible flex item (`flex: 1 1 auto`, 110–340 px) so it fits
   short screens; the big letter scales with `clamp(64px, min(46vw, 30vh), 245px)`.
 - Height media queries at ≤700 px and ≤600 px tighten spacing; ≤560 px landscape
   hides the decorative mascot and tiny note. Adding fixed heights breaks small
   phones (320×568 is the tightest tested).
+- Feedback panels have `20px 24px` padding and centred, wrapping text so long
+  random phrases never touch the rounded edges; `.wrong-panel` uses a smaller
+  font, and the ≤560 px landscape block compresses the icon, fonts and panel
+  padding so a two-line message cannot push the topbar off-screen.
 - There are **no round progress dots** in the bottom bar (they read as a scroll
   indicator). Do not reintroduce them without a new design.
 - Name entry is a fixed overlay dialog (`.name-backdrop` / `.name-dialog`) with
@@ -203,9 +212,11 @@ sharpening thresholds without a real `sl-SI` ASR sample set.
   cookies, backend, analytics or telemetry. Do not add persistence.
 - Restart clears score and name; Language keeps the name; app exit clears both.
 - Praise text: pick a random template from `copy.praise` and pass it through
-  `fillPraise(template, playerName)` — templates use a `{name}` placeholder and the
-  helper drops the vocative cleanly when no name is set. Wrong feedback comes from
-  `copy.wrongFeedback` (no name). Never render `{name}` or a dangling comma.
+  `fillPraise(template, playerName)` — templates use a `{name}` placeholder with
+  **no comma before it** (a comma makes TTS pause unnaturally); the helper drops
+  the placeholder and its leading space when there is no name. Wrong feedback
+  comes from `copy.wrongFeedback` (no name). Never render `{name}` or a dangling
+  comma.
 
 ## i18n
 

@@ -43,12 +43,13 @@ const letter = (char: string, name: string, ...aliases: string[]): LetterEntry =
 
 /**
  * Praise lines may contain a `{name}` placeholder. Without a name the vocative
- * clause is dropped cleanly ("Great job, Mia!" → "Great job!").
+ * is dropped cleanly ("Great job Mia!" → "Great job!"). There is deliberately no
+ * comma before the name — it makes text-to-speech pause unnaturally.
  */
 export function fillPraise(template: string, name: string): string {
   const trimmed = name.trim()
   if (trimmed) return template.replace(/\{name\}/g, trimmed)
-  return template.replace(/,? \{name\}/g, '').replace(/\{name\}/g, '').trim()
+  return template.replace(/\s*\{name\}/g, '').trim()
 }
 
 export const languagePacks: Record<LanguageCode, LanguagePack> = {
@@ -93,16 +94,16 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       enterName: 'Enter your name', namePrompt: 'What should we call you?',
       namePlaceholder: 'Your name', save: 'Save', cancel: 'Cancel',
       praise: [
-        'Great job, {name}! You are a real genius!',
-        'Wow, that was so fast, {name}!',
-        'Yes! You got it right, {name}. Keep it going!',
-        'Fantastic work, {name}! That letter had no chance!',
-        'Brilliant, {name}! You are getting better and better!',
-        'Amazing, {name}! High five!',
-        'Perfect, {name}! You really know your letters!',
-        'Superb, {name}! That was a great answer!',
-        'Wonderful, {name}! I am so proud of you!',
-        'Exactly right, {name}! You are on fire!',
+        'Great job {name}! You are a real genius!',
+        'Wow, that was so fast {name}!',
+        'Yes! You got it right {name}. Keep it going!',
+        'Fantastic work {name}! That letter had no chance!',
+        'Brilliant {name}! You are getting better and better!',
+        'Amazing {name}! High five!',
+        'Perfect {name}! You really know your letters!',
+        'Superb {name}! That was a great answer!',
+        'Wonderful {name}! I am so proud of you!',
+        'Exactly right {name}! You are on fire!',
       ],
       wrongFeedback: [
         'That was incorrect, please try again.',
@@ -158,16 +159,16 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       enterName: 'Vnesi svoje ime', namePrompt: 'Kako ti je ime?',
       namePlaceholder: 'Tvoje ime', save: 'Shrani', cancel: 'Prekliči',
       praise: [
-        'Odlično, {name}! Pravi si genij!',
-        'Vau, kako hitro, {name}!',
-        'Ja! Pravilno, {name}. Kar tako naprej!',
-        'Krasno delo, {name}! Ta črka ni imela možnosti!',
-        'Briljantno, {name}! Vedno bolje ti gre!',
-        'Neverjetno, {name}! Daj petko!',
-        'Popolno, {name}! Črke res dobro poznaš!',
-        'Super, {name}! To je bil odličen odgovor!',
-        'Čudovito, {name}! Zelo dobro ti gre!',
-        'Točno tako, {name}! Kar letiš!',
+        'Odlično {name}! Pravi si genij!',
+        'Vau, kako hitro {name}!',
+        'Ja! Pravilno {name}. Kar tako naprej!',
+        'Krasno delo {name}! Ta črka ni imela možnosti!',
+        'Briljantno {name}! Vedno bolje ti gre!',
+        'Neverjetno {name}! Daj petko!',
+        'Popolno {name}! Črke res dobro poznaš!',
+        'Super {name}! To je bil odličen odgovor!',
+        'Čudovito {name}! Zelo dobro ti gre!',
+        'Točno tako {name}! Kar letiš!',
       ],
       wrongFeedback: [
         'To ni bilo pravilno, poskusi znova.',
@@ -228,16 +229,16 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       enterName: 'Въведи името си', namePrompt: 'Как се казваш?',
       namePlaceholder: 'Твоето име', save: 'Запази', cancel: 'Отказ',
       praise: [
-        'Браво, {name}! Направо си гений!',
-        'Уау, колко бързо, {name}!',
-        'Да! Позна, {name}. Продължавай така!',
-        'Чудесна работа, {name}! Тази буква нямаше шанс!',
-        'Блестящо, {name}! Справяш се все по-добре!',
-        'Невероятно, {name}! Дай ми пет!',
-        'Перфектно, {name}! Наистина знаеш буквите!',
-        'Отлично, {name}! Това беше страхотен отговор!',
-        'Прекрасно, {name}! Много се гордея с теб!',
-        'Точно така, {name}! Направо летиш!',
+        'Браво {name}! Направо си гений!',
+        'Уау, колко бързо {name}!',
+        'Да! Позна {name}. Продължавай така!',
+        'Чудесна работа {name}! Тази буква нямаше шанс!',
+        'Блестящо {name}! Справяш се все по-добре!',
+        'Невероятно {name}! Дай ми пет!',
+        'Перфектно {name}! Наистина знаеш буквите!',
+        'Отлично {name}! Това беше страхотен отговор!',
+        'Прекрасно {name}! Много се гордея с теб!',
+        'Точно така {name}! Направо летиш!',
       ],
       wrongFeedback: [
         'Това не беше правилно, опитай отново.',
@@ -298,16 +299,16 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       enterName: 'Namen eingeben', namePrompt: 'Wie heißt du?',
       namePlaceholder: 'Dein Name', save: 'Speichern', cancel: 'Abbrechen',
       praise: [
-        'Super, {name}! Du bist ein echtes Genie!',
-        'Wow, das war schnell, {name}!',
-        'Ja! Richtig, {name}. Weiter so!',
-        'Fantastische Arbeit, {name}! Der Buchstabe hatte keine Chance!',
-        'Brillant, {name}! Du wirst immer besser!',
-        'Unglaublich, {name}! High five!',
-        'Perfekt, {name}! Du kennst deine Buchstaben wirklich!',
-        'Ausgezeichnet, {name}! Das war eine tolle Antwort!',
-        'Wunderbar, {name}! Ich bin so stolz auf dich!',
-        'Genau richtig, {name}! Du bist nicht zu stoppen!',
+        'Super {name}! Du bist ein echtes Genie!',
+        'Wow, das war schnell {name}!',
+        'Ja! Richtig {name}. Weiter so!',
+        'Fantastische Arbeit {name}! Der Buchstabe hatte keine Chance!',
+        'Brillant {name}! Du wirst immer besser!',
+        'Unglaublich {name}! High five!',
+        'Perfekt {name}! Du kennst deine Buchstaben wirklich!',
+        'Ausgezeichnet {name}! Das war eine tolle Antwort!',
+        'Wunderbar {name}! Ich bin so stolz auf dich!',
+        'Genau richtig {name}! Du bist nicht zu stoppen!',
       ],
       wrongFeedback: [
         'Das war nicht richtig, versuch es noch einmal.',
