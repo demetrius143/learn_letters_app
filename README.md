@@ -10,6 +10,7 @@ A first playable prototype of a voice-powered letter guessing game for Android.
 - Native text-to-speech using `@capacitor-community/text-to-speech`.
 - Browser speech APIs as a development fallback where supported.
 - English, Slovenian, Bulgarian and German letter sets and locale-aware speech.
+- Optional player name, entered on the start screen and used in the praise message ("Good job, Mia!"). Session-only.
 - Letter-name aliases and conservative fuzzy matching to handle common ASR variants.
 - Session-only score. No account, backend, analytics, local storage or saved game state.
 - A fresh shuffled letter deck and score of zero every time the app starts.
@@ -81,9 +82,9 @@ Speech-to-text is probabilistic. Similar-sounding letters can still be confused,
 
 ## Privacy and data
 
-- Score exists only in Vue memory.
+- Score and the optional player name exist only in Vue memory.
 - No localStorage, IndexedDB, cookies, database or backend is used by the app.
-- Restarting the app resets the score to zero.
+- Restarting the app resets the score and the player name.
 - No telemetry or analytics dependency is installed.
 - Speech recognition is handled by the device's recognition provider; consult its privacy settings and policies.
 

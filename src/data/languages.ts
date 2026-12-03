@@ -29,6 +29,12 @@ export interface LanguagePack {
     score: string
     speakAgain: string
     listenHint: string
+    enterName: string
+    namePrompt: string
+    namePlaceholder: string
+    save: string
+    cancel: string
+    goodJobNamed: (name: string) => string
   }
 }
 
@@ -75,6 +81,9 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       unavailable: 'Speech recognition is not available on this device.',
       error: 'I didn’t catch that. Try once more!', chooseLanguage: 'Choose a language',
       score: 'Stars', speakAgain: 'Try speaking again', listenHint: 'Say the letter out loud',
+      enterName: 'Enter your name', namePrompt: 'What should we call you?',
+      namePlaceholder: 'Your name', save: 'Save', cancel: 'Cancel',
+      goodJobNamed: (name) => `Good job, ${name}!`,
     },
   },
   sl: {
@@ -114,6 +123,9 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       unavailable: 'Prepoznavanje govora v tej napravi ni na voljo.',
       error: 'Nisem dobro slišal. Poskusi še enkrat!', chooseLanguage: 'Izberi jezik',
       score: 'Zvezdice', speakAgain: 'Poskusi povedati še enkrat', listenHint: 'Na glas povej črko',
+      enterName: 'Vnesi svoje ime', namePrompt: 'Kako ti je ime?',
+      namePlaceholder: 'Tvoje ime', save: 'Shrani', cancel: 'Prekliči',
+      goodJobNamed: (name) => `Odlično, ${name}!`,
     },
   },
   bg: {
@@ -158,6 +170,9 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       unavailable: 'Разпознаването на реч не е налично на това устройство.',
       error: 'Не разбрах. Опитай отново!', chooseLanguage: 'Избери език',
       score: 'Точки', speakAgain: 'Опитай да кажеш отново', listenHint: 'Кажи буквата на глас',
+      enterName: 'Въведи името си', namePrompt: 'Как се казваш?',
+      namePlaceholder: 'Твоето име', save: 'Запази', cancel: 'Отказ',
+      goodJobNamed: (name) => `Браво, ${name}!`,
     },
   },
   de: {
@@ -202,6 +217,9 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
       unavailable: 'Spracherkennung ist auf diesem Gerät nicht verfügbar.',
       error: 'Das habe ich nicht verstanden. Versuch es noch einmal!', chooseLanguage: 'Sprache wählen',
       score: 'Punkte', speakAgain: 'Sprich noch einmal', listenHint: 'Sag den Buchstaben laut',
+      enterName: 'Namen eingeben', namePrompt: 'Wie heißt du?',
+      namePlaceholder: 'Dein Name', save: 'Speichern', cancel: 'Abbrechen',
+      goodJobNamed: (name) => `Gut gemacht, ${name}!`,
     },
   },
 }

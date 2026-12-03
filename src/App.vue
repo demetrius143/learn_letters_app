@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { languagePacks, type LanguageCode, type LetterEntry } from './data/languages'
 import { matchSpokenLetter } from './composables/answerMatcher'
 import { listen, resetListening, speak, stopSpeaking } from './composables/speech'
@@ -13,12 +13,25 @@ const current = ref<LetterEntry | null>(null)
 const lastTranscript = ref('')
 const errorMessage = ref('')
 const roundKey = ref(0)
+const playerName = ref('')
+const nameDraft = ref('')
+const nameDialogOpen = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
+const praiseVisible = ref(false)
 const pack = computed(() => languagePacks[language.value])
 const copy = computed(() => pack.value.copy)
 const isCelebrating = computed(() => state.value === 'correct')
+const praiseText = computed(() =>
+  playerName.value ? copy.value.goodJobNamed(playerName.value) : copy.value.goodJob,
+)
+
+const PRAISE_DELAY_MS = 350
+const CORRECT_HOLD_MS = 2400
+const NAME_MAX_LENGTH = 24
 
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 let nextTimer: ReturnType<typeof setTimeout> | undefined
+let praiseTimer: ReturnType<typeof setTimeout> | undefined
 // Invalidates in-flight recognition when the player restarts or switches screen.
 let roundToken = 0
 
@@ -28,6 +41,7 @@ const letterIndex = ref(0)
 function clearTimers() {
   if (feedbackTimer) clearTimeout(feedbackTimer)
   if (nextTimer) clearTimeout(nextTimer)
+  if (praiseTimer) clearTimeout(praiseTimer)
 }
 
 function makeDeck() {
@@ -49,6 +63,7 @@ function startGame() {
   score.value = 0
   lastTranscript.value = ''
   errorMessage.value = ''
+  praiseVisible.value = false
   makeDeck()
   state.value = 'ready'
   roundKey.value++
@@ -64,22 +79,30 @@ function nextLetter() {
   }
   state.value = 'ready'
   lastTranscript.value = ''
+  praiseVisible.value = false
   roundKey.value++
 }
 
 async function speakPraise() {
-  await speak(copy.value.goodJob, pack.value.locale)
+  await speak(praiseText.value, pack.value.locale)
 }
 
-async function handleCorrect() {
+function handleCorrect() {
   state.value = 'correct'
   score.value++
-  void speakPraise()
-  nextTimer = setTimeout(nextLetter, 1900)
+  praiseVisible.value = false
+  // "Correct!" lands first, then the named praise appears and is spoken.
+  praiseTimer = setTimeout(() => {
+    if (state.value !== 'correct') return
+    praiseVisible.value = true
+    void speakPraise()
+  }, PRAISE_DELAY_MS)
+  nextTimer = setTimeout(nextLetter, CORRECT_HOLD_MS)
 }
 
 function handleIncorrect() {
   state.value = 'wrong'
+  praiseVisible.value = false
   feedbackTimer = setTimeout(() => {
     if (state.value === 'wrong') state.value = 'ready'
   }, 1250)
@@ -114,7 +137,7 @@ async function startListening() {
     // Brief checking state prevents the UI from feeling like an instant binary test.
     await new Promise((resolve) => setTimeout(resolve, 280))
     if (token !== roundToken) return
-    if (result.correct) await handleCorrect()
+    if (result.correct) handleCorrect()
     else handleIncorrect()
   } catch (error) {
     if (token !== roundToken) return
@@ -136,12 +159,28 @@ function restart() {
   startGame()
 }
 
+function openNameDialog() {
+  nameDraft.value = playerName.value
+  nameDialogOpen.value = true
+  void nextTick(() => nameInput.value?.focus())
+}
+
+function closeNameDialog() {
+  nameDialogOpen.value = false
+}
+
+function saveName() {
+  playerName.value = nameDraft.value.trim().slice(0, NAME_MAX_LENGTH)
+  nameDialogOpen.value = false
+}
+
 function backToStart() {
   clearTimers()
   roundToken++
   void stopSpeaking()
   void resetListening()
   score.value = 0
+  praiseVisible.value = false
   state.value = 'start'
 }
 
@@ -210,6 +249,10 @@ onBeforeUnmount(() => {
           <option value="bg">🇧🇬 Български</option>
           <option value="de">🇩🇪 Deutsch</option>
         </select>
+        <button class="name-button" type="button" @click="openNameDialog">
+          <span class="name-icon">✏️</span>
+          <span>{{ playerName || copy.enterName }}</span>
+        </button>
         <button class="start-button" @click="startGame">
           <span class="play-icon">▶</span>
           {{ copy.start }}
@@ -254,7 +297,9 @@ onBeforeUnmount(() => {
           <div v-else-if="state === 'correct'" key="correct" class="feedback-panel correct-panel">
             <span class="feedback-icon">✓</span>
             <strong>{{ copy.correct }}</strong>
-            <span class="praise">{{ copy.goodJob }}</span>
+            <Transition name="fade">
+              <span v-if="praiseVisible" class="praise" aria-live="polite">{{ praiseText }}</span>
+            </Transition>
           </div>
 
           <button v-else key="prompt" class="prompt-button" @click="startListening">
@@ -280,6 +325,34 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </section>
+
+    <div v-if="nameDialogOpen" class="name-backdrop" @click.self="closeNameDialog" @keydown.esc="closeNameDialog">
+      <form
+        class="name-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="name-dialog-title"
+        @submit.prevent="saveName"
+      >
+        <h2 id="name-dialog-title">{{ copy.namePrompt }}</h2>
+        <input
+          ref="nameInput"
+          v-model="nameDraft"
+          class="name-input"
+          type="text"
+          :maxlength="NAME_MAX_LENGTH"
+          autocomplete="off"
+          autocapitalize="words"
+          enterkeyhint="done"
+          :placeholder="copy.namePlaceholder"
+          :aria-label="copy.namePlaceholder"
+        />
+        <div class="name-actions">
+          <button type="button" class="name-cancel" @click="closeNameDialog">{{ copy.cancel }}</button>
+          <button type="submit" class="name-save">{{ copy.save }}</button>
+        </div>
+      </form>
+    </div>
 
     <div v-if="isCelebrating" class="fireworks" aria-hidden="true">
       <span v-for="n in 26" :key="n" class="spark" :style="{ '--i': n }"></span>
