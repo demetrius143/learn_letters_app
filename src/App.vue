@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { languagePacks, type LanguageCode, type LetterEntry } from './data/languages'
+import { fillPraise, languagePacks, type LanguageCode, type LetterEntry } from './data/languages'
 import { matchSpokenLetter } from './composables/answerMatcher'
 import { listen, resetListening, speak, stopSpeaking } from './composables/speech'
 
@@ -19,15 +19,24 @@ const nameDialogOpen = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
 const praiseVisible = ref(false)
 const showListeningUi = ref(false)
+const praiseIndex = ref(0)
+const wrongText = ref('')
 const pack = computed(() => languagePacks[language.value])
 const copy = computed(() => pack.value.copy)
 const isCelebrating = computed(() => state.value === 'correct')
-const praiseText = computed(() =>
-  playerName.value ? copy.value.goodJobNamed(playerName.value) : copy.value.goodJob,
-)
+const praiseText = computed(() => {
+  const lines = copy.value.praise
+  return fillPraise(lines[praiseIndex.value] ?? lines[0], playerName.value)
+})
 
 const PRAISE_DELAY_MS = 350
-const CORRECT_HOLD_MS = 2400
+// Feedback waits for its spoken line, with a minimum display time and a cap in
+// case text-to-speech never reports completion.
+const AFTER_SPEECH_GRACE_MS = 650
+const CORRECT_MIN_HOLD_MS = 2000
+const CORRECT_MAX_HOLD_MS = 5200
+const WRONG_MIN_HOLD_MS = 1800
+const WRONG_MAX_HOLD_MS = 5200
 // The mic opens immediately; the listening animation trails it so the panel
 // appears once the recognizer is actually capturing audio.
 const LISTENING_UI_DELAY_MS = 500
@@ -89,29 +98,73 @@ function nextLetter() {
   roundKey.value++
 }
 
-async function speakPraise() {
-  await speak(praiseText.value, pack.value.locale)
+const safeSpeak = (text: string) => speak(text, pack.value.locale).catch(() => {})
+
+function advanceAfterSpeech(
+  speech: Promise<void>,
+  startedAt: number,
+  expected: GameState,
+  minHoldMs: number,
+  advance: () => void,
+  which: 'next' | 'feedback',
+) {
+  void speech.then(() => {
+    if (state.value !== expected) return
+    const wait = Math.max(AFTER_SPEECH_GRACE_MS, minHoldMs - (Date.now() - startedAt))
+    if (which === 'next') {
+      if (nextTimer) clearTimeout(nextTimer)
+      nextTimer = setTimeout(advance, wait)
+    } else {
+      if (feedbackTimer) clearTimeout(feedbackTimer)
+      feedbackTimer = setTimeout(advance, wait)
+    }
+  })
 }
 
 function handleCorrect() {
   state.value = 'correct'
   score.value++
   praiseVisible.value = false
-  // "Correct!" lands first, then the named praise appears and is spoken.
+  const lines = copy.value.praise
+  praiseIndex.value = Math.floor(Math.random() * lines.length)
+  const startedAt = Date.now()
+  // "Correct!" lands first, then the encouraging line appears and is spoken.
   praiseTimer = setTimeout(() => {
     if (state.value !== 'correct') return
     praiseVisible.value = true
-    void speakPraise()
+    advanceAfterSpeech(
+      safeSpeak(praiseText.value),
+      startedAt,
+      'correct',
+      CORRECT_MIN_HOLD_MS,
+      nextLetter,
+      'next',
+    )
   }, PRAISE_DELAY_MS)
-  nextTimer = setTimeout(nextLetter, CORRECT_HOLD_MS)
+  // Safety net: move on even if TTS never reports completion.
+  nextTimer = setTimeout(nextLetter, CORRECT_MAX_HOLD_MS)
 }
 
 function handleIncorrect() {
   state.value = 'wrong'
   praiseVisible.value = false
-  feedbackTimer = setTimeout(() => {
+  const lines = copy.value.wrongFeedback
+  wrongText.value = lines[Math.floor(Math.random() * lines.length)]
+  // Helps diagnose device ASR (e.g. missing Bulgarian language pack) in logcat.
+  console.warn('[letter-game] wrong answer, heard:', lastTranscript.value || '(nothing)', 'target:', current.value?.char)
+  const startedAt = Date.now()
+  const backToReady = () => {
     if (state.value === 'wrong') state.value = 'ready'
-  }, 1250)
+  }
+  advanceAfterSpeech(
+    safeSpeak(wrongText.value),
+    startedAt,
+    'wrong',
+    WRONG_MIN_HOLD_MS,
+    backToReady,
+    'feedback',
+  )
+  feedbackTimer = setTimeout(backToReady, WRONG_MAX_HOLD_MS)
 }
 
 async function startListening() {
@@ -328,7 +381,7 @@ onBeforeUnmount(() => {
 
           <div v-else-if="state === 'wrong'" key="wrong" class="feedback-panel wrong-panel">
             <span class="feedback-icon">↻</span>
-            <strong>{{ copy.tryAgain }}</strong>
+            <strong>{{ wrongText }}</strong>
           </div>
 
           <div v-else-if="state === 'correct'" key="correct" class="feedback-panel correct-panel">

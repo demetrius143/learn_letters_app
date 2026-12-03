@@ -19,9 +19,9 @@ export interface LanguagePack {
     listening: string
     thinking: string
     correct: string
-    goodJob: string
     incorrect: string
-    tryAgain: string
+    praise: string[]
+    wrongFeedback: string[]
     permission: string
     unavailable: string
     error: string
@@ -34,13 +34,22 @@ export interface LanguagePack {
     namePlaceholder: string
     save: string
     cancel: string
-    goodJobNamed: (name: string) => string
   }
 }
 
 const letter = (char: string, name: string, ...aliases: string[]): LetterEntry => ({
   char, name, aliases: [name, ...aliases],
 })
+
+/**
+ * Praise lines may contain a `{name}` placeholder. Without a name the vocative
+ * clause is dropped cleanly ("Great job, Mia!" → "Great job!").
+ */
+export function fillPraise(template: string, name: string): string {
+  const trimmed = name.trim()
+  if (trimmed) return template.replace(/\{name\}/g, trimmed)
+  return template.replace(/,? \{name\}/g, '').replace(/\{name\}/g, '').trim()
+}
 
 export const languagePacks: Record<LanguageCode, LanguagePack> = {
   en: {
@@ -76,14 +85,37 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
     copy: {
       title: 'Letter Game', subtitle: 'Let’s learn our letters!', start: 'Start',
       prompt: 'Which letter is this?', listening: 'Listening…', thinking: 'Let me hear…',
-      correct: 'Correct!', goodJob: 'Good job!', incorrect: 'Not quite!',
-      tryAgain: 'No, try again!', permission: 'Please allow microphone access to play.',
+      correct: 'Correct!', incorrect: 'Not quite!',
+      permission: 'Please allow microphone access to play.',
       unavailable: 'Speech recognition is not available on this device.',
       error: 'I didn’t catch that. Try once more!', chooseLanguage: 'Choose a language',
       score: 'Stars', speakAgain: 'Try speaking again', listenHint: 'Say the letter out loud',
       enterName: 'Enter your name', namePrompt: 'What should we call you?',
       namePlaceholder: 'Your name', save: 'Save', cancel: 'Cancel',
-      goodJobNamed: (name) => `Good job, ${name}!`,
+      praise: [
+        'Great job, {name}! You are a real genius!',
+        'Wow, that was so fast, {name}!',
+        'Yes! You got it right, {name}. Keep it going!',
+        'Fantastic work, {name}! That letter had no chance!',
+        'Brilliant, {name}! You are getting better and better!',
+        'Amazing, {name}! High five!',
+        'Perfect, {name}! You really know your letters!',
+        'Superb, {name}! That was a great answer!',
+        'Wonderful, {name}! I am so proud of you!',
+        'Exactly right, {name}! You are on fire!',
+      ],
+      wrongFeedback: [
+        'That was incorrect, please try again.',
+        'So close and yet so far!',
+        'Nope, sorry, that was not even close.',
+        'Not quite. Give it another try!',
+        'Almost! You can do it.',
+        'Oops, wrong letter. Try once more!',
+        'That is not it, but you are learning!',
+        'Good try! Let us hear it again.',
+        'Not this time. One more go!',
+        'Hmm, that was a different letter. Try again!',
+      ],
     },
   },
   sl: {
@@ -118,14 +150,37 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
     copy: {
       title: 'Igra črk', subtitle: 'Učimo se črke!', start: 'Začni',
       prompt: 'Katera črka je to?', listening: 'Poslušam …', thinking: 'Poslušam …',
-      correct: 'Pravilno!', goodJob: 'Odlično!', incorrect: 'Skoraj!',
-      tryAgain: 'Ne, poskusi znova!', permission: 'Za igro dovoli dostop do mikrofona.',
+      correct: 'Pravilno!', incorrect: 'Skoraj!',
+      permission: 'Za igro dovoli dostop do mikrofona.',
       unavailable: 'Prepoznavanje govora v tej napravi ni na voljo.',
       error: 'Nisem dobro slišal. Poskusi še enkrat!', chooseLanguage: 'Izberi jezik',
       score: 'Zvezdice', speakAgain: 'Poskusi povedati še enkrat', listenHint: 'Na glas povej črko',
       enterName: 'Vnesi svoje ime', namePrompt: 'Kako ti je ime?',
       namePlaceholder: 'Tvoje ime', save: 'Shrani', cancel: 'Prekliči',
-      goodJobNamed: (name) => `Odlično, ${name}!`,
+      praise: [
+        'Odlično, {name}! Pravi si genij!',
+        'Vau, kako hitro, {name}!',
+        'Ja! Pravilno, {name}. Kar tako naprej!',
+        'Krasno delo, {name}! Ta črka ni imela možnosti!',
+        'Briljantno, {name}! Vedno bolje ti gre!',
+        'Neverjetno, {name}! Daj petko!',
+        'Popolno, {name}! Črke res dobro poznaš!',
+        'Super, {name}! To je bil odličen odgovor!',
+        'Čudovito, {name}! Zelo dobro ti gre!',
+        'Točno tako, {name}! Kar letiš!',
+      ],
+      wrongFeedback: [
+        'To ni bilo pravilno, poskusi znova.',
+        'Tako blizu, pa vendar tako daleč!',
+        'Ne, oprosti, to ni bilo niti blizu.',
+        'Ne čisto. Poskusi še enkrat!',
+        'Skoraj! Zmoreš.',
+        'Ups, napačna črka. Poskusi ponovno!',
+        'To ni prava črka, ampak se učiš!',
+        'Dober poskus! Poslušajmo še enkrat.',
+        'Tokrat ne. Še en poskus!',
+        'Hmm, to je bila druga črka. Poskusi znova!',
+      ],
     },
   },
   bg: {
@@ -165,14 +220,37 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
     copy: {
       title: 'Игра с букви', subtitle: 'Да научим буквите!', start: 'Старт',
       prompt: 'Коя е тази буква?', listening: 'Слушам…', thinking: 'Слушам…',
-      correct: 'Правилно!', goodJob: 'Браво!', incorrect: 'Не съвсем!',
-      tryAgain: 'Не, опитай отново!', permission: 'Разреши достъп до микрофона, за да играеш.',
+      correct: 'Правилно!', incorrect: 'Не съвсем!',
+      permission: 'Разреши достъп до микрофона, за да играеш.',
       unavailable: 'Разпознаването на реч не е налично на това устройство.',
       error: 'Не разбрах. Опитай отново!', chooseLanguage: 'Избери език',
       score: 'Точки', speakAgain: 'Опитай да кажеш отново', listenHint: 'Кажи буквата на глас',
       enterName: 'Въведи името си', namePrompt: 'Как се казваш?',
       namePlaceholder: 'Твоето име', save: 'Запази', cancel: 'Отказ',
-      goodJobNamed: (name) => `Браво, ${name}!`,
+      praise: [
+        'Браво, {name}! Направо си гений!',
+        'Уау, колко бързо, {name}!',
+        'Да! Позна, {name}. Продължавай така!',
+        'Чудесна работа, {name}! Тази буква нямаше шанс!',
+        'Блестящо, {name}! Справяш се все по-добре!',
+        'Невероятно, {name}! Дай ми пет!',
+        'Перфектно, {name}! Наистина знаеш буквите!',
+        'Отлично, {name}! Това беше страхотен отговор!',
+        'Прекрасно, {name}! Много се гордея с теб!',
+        'Точно така, {name}! Направо летиш!',
+      ],
+      wrongFeedback: [
+        'Това не беше правилно, опитай отново.',
+        'Толкова близо, а толкова далеч!',
+        'Не, съжалявам, дори не беше близо.',
+        'Не съвсем. Опитай още веднъж!',
+        'Почти! Можеш да го направиш.',
+        'Опа, грешна буква. Опитай пак!',
+        'Не е това, но се учиш!',
+        'Добър опит! Нека чуем отново.',
+        'Този път не. Още един опит!',
+        'Хм, това беше друга буква. Опитай отново!',
+      ],
     },
   },
   de: {
@@ -212,14 +290,37 @@ export const languagePacks: Record<LanguageCode, LanguagePack> = {
     copy: {
       title: 'Buchstaben-Spiel', subtitle: 'Lerne die Buchstaben!', start: 'Start',
       prompt: 'Welcher Buchstabe ist das?', listening: 'Ich höre zu …', thinking: 'Ich höre zu …',
-      correct: 'Richtig!', goodJob: 'Gut gemacht!', incorrect: 'Noch nicht!',
-      tryAgain: 'Nein, versuch es noch einmal!', permission: 'Bitte erlaube den Mikrofonzugriff.',
+      correct: 'Richtig!', incorrect: 'Noch nicht!',
+      permission: 'Bitte erlaube den Mikrofonzugriff.',
       unavailable: 'Spracherkennung ist auf diesem Gerät nicht verfügbar.',
       error: 'Das habe ich nicht verstanden. Versuch es noch einmal!', chooseLanguage: 'Sprache wählen',
       score: 'Punkte', speakAgain: 'Sprich noch einmal', listenHint: 'Sag den Buchstaben laut',
       enterName: 'Namen eingeben', namePrompt: 'Wie heißt du?',
       namePlaceholder: 'Dein Name', save: 'Speichern', cancel: 'Abbrechen',
-      goodJobNamed: (name) => `Gut gemacht, ${name}!`,
+      praise: [
+        'Super, {name}! Du bist ein echtes Genie!',
+        'Wow, das war schnell, {name}!',
+        'Ja! Richtig, {name}. Weiter so!',
+        'Fantastische Arbeit, {name}! Der Buchstabe hatte keine Chance!',
+        'Brillant, {name}! Du wirst immer besser!',
+        'Unglaublich, {name}! High five!',
+        'Perfekt, {name}! Du kennst deine Buchstaben wirklich!',
+        'Ausgezeichnet, {name}! Das war eine tolle Antwort!',
+        'Wunderbar, {name}! Ich bin so stolz auf dich!',
+        'Genau richtig, {name}! Du bist nicht zu stoppen!',
+      ],
+      wrongFeedback: [
+        'Das war nicht richtig, versuch es noch einmal.',
+        'So nah und doch so fern!',
+        'Nein, sorry, das war nicht einmal knapp.',
+        'Nicht ganz. Probier es noch einmal!',
+        'Fast! Du schaffst das.',
+        'Ups, falscher Buchstabe. Versuch es noch einmal!',
+        'Das ist es nicht, aber du lernst dazu!',
+        'Guter Versuch! Hör es dir noch einmal an.',
+        'Diesmal nicht. Noch ein Versuch!',
+        'Hmm, das war ein anderer Buchstabe. Versuch es noch einmal!',
+      ],
     },
   },
 }

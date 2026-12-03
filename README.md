@@ -10,7 +10,8 @@ A first playable prototype of a voice-powered letter guessing game for Android.
 - Native text-to-speech using `@capacitor-community/text-to-speech`.
 - Browser speech APIs as a development fallback where supported.
 - English, Slovenian, Bulgarian and German letter sets and locale-aware speech.
-- Optional player name, entered on the start screen and used in the praise message ("Good job, Mia!"). Session-only.
+- Optional player name, entered on the start screen and used in the praise message ("Great job, Mia!"). Session-only.
+- Ten random encouragement messages for correct answers and ten random "try again" messages for wrong ones, each spoken aloud, translated into all four languages.
 - Letter-name aliases and conservative fuzzy matching to handle common ASR variants.
 - Session-only score. No account, backend, analytics, local storage or saved game state.
 - A fresh shuffled letter deck and score of zero every time the app starts; **Restart** returns to the start screen and clears the score and player name.

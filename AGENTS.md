@@ -73,8 +73,8 @@ States: `start → ready → listening → checking → (correct | wrong) → re
 |---|---|
 | `startGame()` | clears timers, `roundToken++`, stops TTS, resets recognizer, zeroes score, shuffles a fresh deck, first letter, `ready` |
 | `startListening()` | guarded by state; captures `token = roundToken`; `clearTimers()`; `state = 'listening'`; **opens the mic before any `await`** (`void stopSpeaking()`, no reset); listening panel appears after 500 ms (`LISTENING_UI_DELAY_MS`); `listen(locale, {onStarted,onStopped})`; then `resetListening()`; empty transcript → friendly error; else `checking`, 280 ms pause, match |
-| `handleCorrect()` | `correct`, score++, praise appears **350 ms** later (`PRAISE_DELAY_MS`) and is spoken; next letter after **2400 ms** (`CORRECT_HOLD_MS`) |
-| `handleIncorrect()` | `wrong`, back to `ready` after **1250 ms** |
+| `handleCorrect()` | `correct`, score++, picks a random line from `copy.praise`, shows "Correct!" immediately, then the praise after **350 ms** (`PRAISE_DELAY_MS`) and speaks it; advances 650 ms after speech ends (`AFTER_SPEECH_GRACE_MS`), never sooner than `CORRECT_MIN_HOLD_MS` (2 s), never later than `CORRECT_MAX_HOLD_MS` (5.2 s) |
+| `handleIncorrect()` | `wrong`, picks a random line from `copy.wrongFeedback`, shows **and speaks** it; returns to `ready` on the same speech-ended/min/max rule (`WRONG_MIN_HOLD_MS` 1.8 s, `WRONG_MAX_HOLD_MS` 5.2 s). Also logs the transcript + target for ASR diagnosis |
 | `nextLetter()` | advances deck, reshuffles when exhausted, `ready` |
 | `backToStart()` | Language button: back to `start`, score 0, **keeps the name** |
 | `restart()` | full reset: `backToStart()` + clears `playerName`/draft, closes dialog |
@@ -202,18 +202,22 @@ sharpening thresholds without a real `sl-SI` ASR sample set.
 - Score and player name live only in Vue refs. **No** localStorage, IndexedDB,
   cookies, backend, analytics or telemetry. Do not add persistence.
 - Restart clears score and name; Language keeps the name; app exit clears both.
-- Praise text: `copy.goodJobNamed(name)` when a name exists, otherwise
-  `copy.goodJob` (never render an empty name or dangling comma).
+- Praise text: pick a random template from `copy.praise` and pass it through
+  `fillPraise(template, playerName)` — templates use a `{name}` placeholder and the
+  helper drops the vocative cleanly when no name is set. Wrong feedback comes from
+  `copy.wrongFeedback` (no name). Never render `{name}` or a dangling comma.
 
 ## i18n
 
 `src/data/languages.ts` defines `LanguageCode`, `LanguagePack` (label, locale,
-letters, copy) and `languagePacks`. Copy includes `goodJobNamed(name)`.
-Adding a language requires: extend `LanguageCode`, add the pack (letters with
-`char`, spoken `name`, extra `aliases`, plus all copy keys), and add an `<option>`
-to the language `<select>` in `App.vue` (flags/labels are hardcoded there).
-Letter names must match what the recognizer outputs for that locale; add aliases
-from real transcripts, not guesses.
+letters, copy) and `languagePacks`. Copy holds `praise` (10 encouraging lines with
+a `{name}` placeholder) and `wrongFeedback` (10 lines, spoken on a wrong answer),
+both translated for every language. Adding a language requires: extend
+`LanguageCode`, add the pack (letters with `char`, spoken `name`, extra `aliases`,
+plus all copy keys including 10 praise + 10 wrong-feedback lines), and add an
+`<option>` to the language `<select>` in `App.vue` (flags/labels are hardcoded
+there). Letter names must match what the recognizer outputs for that locale; add
+aliases from real transcripts, not guesses.
 
 ## CI (`.github/workflows/android-apk.yml`)
 
