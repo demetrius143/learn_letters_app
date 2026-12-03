@@ -13,7 +13,7 @@ A first playable prototype of a voice-powered letter guessing game for Android.
 - Optional player name, entered on the start screen and used in the praise message ("Good job, Mia!"). Session-only.
 - Letter-name aliases and conservative fuzzy matching to handle common ASR variants.
 - Session-only score. No account, backend, analytics, local storage or saved game state.
-- A fresh shuffled letter deck and score of zero every time the app starts.
+- A fresh shuffled letter deck and score of zero every time the app starts; **Restart** returns to the start screen and clears the score and player name.
 
 ## Requirements
 
@@ -84,7 +84,7 @@ Speech-to-text is probabilistic. Similar-sounding letters can still be confused,
 
 - Score and the optional player name exist only in Vue memory.
 - No localStorage, IndexedDB, cookies, database or backend is used by the app.
-- Restarting the app resets the score and the player name.
+- Restarting from the game screen (or restarting the app) resets the score and the player name.
 - No telemetry or analytics dependency is installed.
 - Speech recognition is handled by the device's recognition provider; consult its privacy settings and policies.
 

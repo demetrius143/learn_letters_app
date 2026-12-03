@@ -171,7 +171,11 @@ function selectLanguage(value: string) {
 }
 
 function restart() {
-  startGame()
+  // Restart is a full reset: back to the first page, no score, no saved name.
+  backToStart()
+  playerName.value = ''
+  nameDraft.value = ''
+  nameDialogOpen.value = false
 }
 
 function openNameDialog() {
@@ -201,6 +205,11 @@ function backToStart() {
 
 watch(language, () => {
   void stopSpeaking()
+})
+
+// Screen switches must never leave the app scrolled away from the score.
+watch(state, () => {
+  window.scrollTo(0, 0)
 })
 
 onBeforeUnmount(() => {
@@ -332,9 +341,6 @@ onBeforeUnmount(() => {
         <button class="small-action" @click="restart" aria-label="Restart game">
           <span>↻</span> Restart
         </button>
-        <div class="round-dots">
-          <i v-for="n in 3" :key="n" :class="{ active: n === ((letterIndex % 3) + 1) }"></i>
-        </div>
         <button class="small-action" @click="backToStart" aria-label="Change language">
           <span>文</span> Language
         </button>
