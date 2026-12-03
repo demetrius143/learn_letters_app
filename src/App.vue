@@ -121,7 +121,15 @@ async function startListening() {
     // previous round's recognizer must be released before a new session starts.
     await stopSpeaking()
     if (token !== roundToken) return
-    const transcripts = await listen(pack.value.locale)
+    const transcripts = await listen(pack.value.locale, {
+      // Follow the device's own start/stop signals so the panel matches the beeps.
+      onStarted: () => {
+        if (token === roundToken) state.value = 'listening'
+      },
+      onStopped: () => {
+        if (token === roundToken && state.value === 'listening') state.value = 'checking'
+      },
+    })
     if (token !== roundToken) return
     await resetListening()
     if (token !== roundToken) return
@@ -143,9 +151,16 @@ async function startListening() {
     if (token !== roundToken) return
     await resetListening()
     const message = error instanceof Error ? error.message : ''
-    if (message === 'permission-denied') errorMessage.value = copy.value.permission
-    else if (message === 'recognition-unavailable') errorMessage.value = copy.value.unavailable
-    else errorMessage.value = copy.value.error
+    // Raw plugin error is visible in `adb logcat`; the UI keeps friendly copy.
+    console.warn('[letter-game] listening failed:', message || error)
+    if (message === 'permission-denied' || message === 'not-allowed' || message === 'service-not-allowed') {
+      errorMessage.value = copy.value.permission
+    } else if (message === 'recognition-unavailable') {
+      errorMessage.value = copy.value.unavailable
+    } else if (message !== 'recognition-start-failed') {
+      // A start failure means the mic never opened, so the child did not misspeak.
+      errorMessage.value = copy.value.error
+    }
     state.value = 'ready'
   }
 }

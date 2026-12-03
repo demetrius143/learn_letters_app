@@ -12,16 +12,29 @@ interface BrowserRecognition {
   onresult: ((event: any) => void) | null
   onerror: ((event: any) => void) | null
   onnomatch: (() => void) | null
+  onaudiostart: (() => void) | null
   onend: (() => void) | null
   start: () => void
+  stop: () => void
   abort: () => void
 }
 
 // Android must fully unwind the previous recognizer before a new session starts.
 const NATIVE_SETTLE_MS = 300
-const NATIVE_LISTEN_TIMEOUT_MS = 12_000
+// Cap one utterance; the device's own end-of-speech signal is used when it comes first.
+const MAX_LISTEN_MS = 4_000
+// A session that ends this fast never really listened, so retry it silently.
+const EARLY_END_MS = 1_500
+const NATIVE_LISTEN_TIMEOUT_MS = 8_000
+// Recreating the recognizer too soon after a session fails; back off and retry.
+const NATIVE_RETRY_DELAYS_MS = [400, 800]
 // The plugin fails the first start after a session with one of these; a retry succeeds.
 const TRANSIENT_NATIVE_ERRORS = ['client side error', 'recognitionservice busy', 'audio recording error']
+
+export interface ListenHandlers {
+  onStarted?: () => void
+  onStopped?: () => void
+}
 
 let activeBrowserRecognition: BrowserRecognition | null = null
 let cancelActiveBrowserListen: (() => void) | null = null
@@ -75,8 +88,10 @@ export async function resetListening(): Promise<void> {
   }
 }
 
+const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 const isTransientNativeError = (error: unknown) => {
-  const message = (error instanceof Error ? error.message : String(error)).trim().toLowerCase()
+  const message = describeError(error).trim().toLowerCase()
   return TRANSIENT_NATIVE_ERRORS.includes(message)
 }
 
@@ -125,38 +140,75 @@ export async function stopSpeaking(): Promise<void> {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel()
 }
 
-async function listenOnNative(locale: string): Promise<string[]> {
+async function listenOnNative(locale: string, handlers: ListenHandlers): Promise<string[]> {
   const permission = await SpeechRecognition.requestPermissions()
   if (permission.speechRecognition !== 'granted') throw new Error('permission-denied')
 
   const { available } = await SpeechRecognition.available()
   if (!available) throw new Error('recognition-unavailable')
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const result = (await withTimeout(
-        SpeechRecognition.start({
-          language: locale,
-          maxResults: 5,
-          partialResults: false,
-          popup: false,
-        }),
-        NATIVE_LISTEN_TIMEOUT_MS,
-      )) as RecognitionResult
-      return result.matches ?? []
-    } catch (error) {
-      // The first start after a finished session races the recognizer teardown
-      // on Android; reset and retry instead of asking the child to tap again.
-      if (attempt === 0 && isTransientNativeError(error)) {
-        await resetListening()
-        await delay(NATIVE_SETTLE_MS)
-        continue
-      }
-      throw error
-    }
+  let capTimer: ReturnType<typeof setTimeout> | undefined
+  const clearCap = () => {
+    if (capTimer) clearTimeout(capTimer)
+    capTimer = undefined
   }
 
-  return []
+  // Follow the recognizer's own start/stop signals so the UI matches the beeps.
+  const listener = await SpeechRecognition.addListener('listeningState', (state) => {
+    if (state.status === 'started') {
+      handlers.onStarted?.()
+      clearCap()
+      // Bounded utterance: end listening instead of waiting for a device timeout.
+      capTimer = setTimeout(() => { void SpeechRecognition.stop() }, MAX_LISTEN_MS)
+      return
+    }
+    clearCap()
+    handlers.onStopped?.()
+  })
+
+  try {
+    for (let attempt = 0; attempt <= NATIVE_RETRY_DELAYS_MS.length; attempt++) {
+      const attemptStartedAt = Date.now()
+      const retryDelay = NATIVE_RETRY_DELAYS_MS[attempt]
+      try {
+        const result = (await withTimeout(
+          SpeechRecognition.start({
+            language: locale,
+            maxResults: 5,
+            partialResults: false,
+            popup: false,
+          }),
+          NATIVE_LISTEN_TIMEOUT_MS,
+        )) as RecognitionResult
+        const matches = result.matches ?? []
+        // An instant empty result means the session never captured audio.
+        if (!matches.length && retryDelay !== undefined && Date.now() - attemptStartedAt < EARLY_END_MS) {
+          console.warn('[letter-game] recognition ended before capturing speech, retrying')
+          await resetListening()
+          await delay(retryDelay)
+          continue
+        }
+        return matches
+      } catch (error) {
+        const endedEarly = Date.now() - attemptStartedAt < EARLY_END_MS
+        if (retryDelay !== undefined && (isTransientNativeError(error) || endedEarly)) {
+          // The recognizer service needs time to unbind before it accepts a new
+          // session, so wait progressively longer before trying again.
+          console.warn('[letter-game] recognition did not start, retrying:', describeError(error))
+          await resetListening()
+          await delay(retryDelay)
+          continue
+        }
+        if (isTransientNativeError(error)) throw new Error('recognition-start-failed')
+        throw error
+      }
+    }
+
+    throw new Error('recognition-start-failed')
+  } finally {
+    clearCap()
+    await listener.remove()
+  }
 }
 
 // Chrome aborts a session that is still unwinding; the next attempt succeeds.
@@ -168,7 +220,7 @@ const isTransientBrowserError = (error: unknown) => {
   return TRANSIENT_BROWSER_ERRORS.includes(message)
 }
 
-function listenOnceInBrowser(locale: string): Promise<string[]> {
+function listenOnceInBrowser(locale: string, handlers: ListenHandlers): Promise<string[]> {
   const SpeechRecognitionCtor = browserRecognitionCtor()
   if (!SpeechRecognitionCtor) return Promise.reject(new Error('recognition-unavailable'))
 
@@ -177,16 +229,25 @@ function listenOnceInBrowser(locale: string): Promise<string[]> {
   return new Promise<string[]>((resolve, reject) => {
     const recognition = new SpeechRecognitionCtor() as BrowserRecognition
     let settled = false
+    let capTimer: ReturnType<typeof setTimeout> | undefined
+
+    const clearCap = () => {
+      if (capTimer) clearTimeout(capTimer)
+      capTimer = undefined
+    }
 
     const finish = (settle: () => void) => {
       if (settled) return
       settled = true
+      clearCap()
       if (activeBrowserRecognition === recognition) activeBrowserRecognition = null
       if (cancelActiveBrowserListen === cancel) cancelActiveBrowserListen = null
       recognition.onresult = null
       recognition.onerror = null
       recognition.onnomatch = null
+      recognition.onaudiostart = null
       recognition.onend = null
+      handlers.onStopped?.()
       settle()
     }
 
@@ -199,6 +260,12 @@ function listenOnceInBrowser(locale: string): Promise<string[]> {
     recognition.continuous = false
     recognition.interimResults = false
     recognition.maxAlternatives = 5
+    recognition.onaudiostart = () => {
+      handlers.onStarted?.()
+      clearCap()
+      // Bounded utterance, same as the native path.
+      capTimer = setTimeout(() => recognition.stop(), MAX_LISTEN_MS)
+    }
     recognition.onresult = (event: any) => {
       const alternatives = event.results?.[0]
       const matches: string[] = []
@@ -218,13 +285,13 @@ function listenOnceInBrowser(locale: string): Promise<string[]> {
   })
 }
 
-export async function listen(locale: string): Promise<string[]> {
+export async function listen(locale: string, handlers: ListenHandlers = {}): Promise<string[]> {
   await resetListening()
-  if (Capacitor.isNativePlatform()) return listenOnNative(locale)
+  if (Capacitor.isNativePlatform()) return listenOnNative(locale, handlers)
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await listenOnceInBrowser(locale)
+      return await listenOnceInBrowser(locale, handlers)
     } catch (error) {
       if (attempt === 0 && isTransientBrowserError(error)) {
         await delay(BROWSER_SETTLE_MS)

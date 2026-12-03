@@ -111,7 +111,7 @@ npx cap open android
 
 ## Prototype limitations
 
-- The initial recognition flow uses one utterance per tap.
+- The initial recognition flow uses one utterance per tap, capped at 4 seconds; the UI follows the device's own listening start/stop signals.
 - The letter deck shuffles and reshuffles after every complete pass; it does not persist progress.
 - The app currently includes basic language-specific names and common ASR alternatives, not a trained phoneme model.
 - Accents are folded when matching, so a few letter pairs that differ only by a diacritic (Slovenian C/Č and Z/Ž) cannot be told apart from the transcript alone.
