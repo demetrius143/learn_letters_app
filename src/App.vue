@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { languagePacks, type LanguageCode, type LetterEntry } from './data/languages'
 import { matchSpokenLetter } from './composables/answerMatcher'
-import { listen, speak, stopSpeaking } from './composables/speech'
+import { listen, resetListening, speak, stopSpeaking } from './composables/speech'
 
 type GameState = 'start' | 'ready' | 'listening' | 'checking' | 'wrong' | 'correct'
 
@@ -19,6 +19,8 @@ const isCelebrating = computed(() => state.value === 'correct')
 
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 let nextTimer: ReturnType<typeof setTimeout> | undefined
+// Invalidates in-flight recognition when the player restarts or switches screen.
+let roundToken = 0
 
 const shuffledLetters = ref<LetterEntry[]>([])
 const letterIndex = ref(0)
@@ -41,7 +43,9 @@ function makeDeck() {
 
 function startGame() {
   clearTimers()
+  roundToken++
   void stopSpeaking()
+  void resetListening()
   score.value = 0
   lastTranscript.value = ''
   errorMessage.value = ''
@@ -83,13 +87,21 @@ function handleIncorrect() {
 
 async function startListening() {
   if (!current.value || state.value === 'listening' || state.value === 'checking') return
+  const token = roundToken
   clearTimers()
   errorMessage.value = ''
   lastTranscript.value = ''
   state.value = 'listening'
 
   try {
+    // Praise or prompt audio must not compete with the microphone, and the
+    // previous round's recognizer must be released before a new session starts.
+    await stopSpeaking()
+    if (token !== roundToken) return
     const transcripts = await listen(pack.value.locale)
+    if (token !== roundToken) return
+    await resetListening()
+    if (token !== roundToken) return
     lastTranscript.value = transcripts[0] ?? ''
     if (!transcripts.length) {
       errorMessage.value = copy.value.error
@@ -101,9 +113,12 @@ async function startListening() {
     const result = matchSpokenLetter(transcripts, current.value, pack.value)
     // Brief checking state prevents the UI from feeling like an instant binary test.
     await new Promise((resolve) => setTimeout(resolve, 280))
+    if (token !== roundToken) return
     if (result.correct) await handleCorrect()
     else handleIncorrect()
   } catch (error) {
+    if (token !== roundToken) return
+    await resetListening()
     const message = error instanceof Error ? error.message : ''
     if (message === 'permission-denied') errorMessage.value = copy.value.permission
     else if (message === 'recognition-unavailable') errorMessage.value = copy.value.unavailable
@@ -119,6 +134,15 @@ function selectLanguage(value: string) {
 
 function restart() {
   startGame()
+}
+
+function backToStart() {
+  clearTimers()
+  roundToken++
+  void stopSpeaking()
+  void resetListening()
+  score.value = 0
+  state.value = 'start'
 }
 
 watch(language, () => {
@@ -251,7 +275,7 @@ onBeforeUnmount(() => {
         <div class="round-dots">
           <i v-for="n in 3" :key="n" :class="{ active: n === ((letterIndex % 3) + 1) }"></i>
         </div>
-        <button class="small-action" @click="state = 'start'; score = 0; clearTimers()" aria-label="Change language">
+        <button class="small-action" @click="backToStart" aria-label="Change language">
           <span>文</span> Language
         </button>
       </div>
