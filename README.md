@@ -91,6 +91,7 @@ Speech-to-text is probabilistic. Similar-sounding letters can still be confused,
 ## Project structure
 
 ```text
+AGENTS.md          # repo guide for AI agents/contributors: architecture, commands, gotchas
 src/
   App.vue
   main.ts
