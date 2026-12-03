@@ -18,6 +18,7 @@ const nameDraft = ref('')
 const nameDialogOpen = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
 const praiseVisible = ref(false)
+const showListeningUi = ref(false)
 const pack = computed(() => languagePacks[language.value])
 const copy = computed(() => pack.value.copy)
 const isCelebrating = computed(() => state.value === 'correct')
@@ -27,11 +28,15 @@ const praiseText = computed(() =>
 
 const PRAISE_DELAY_MS = 350
 const CORRECT_HOLD_MS = 2400
+// The mic opens immediately; the listening animation trails it so the panel
+// appears once the recognizer is actually capturing audio.
+const LISTENING_UI_DELAY_MS = 500
 const NAME_MAX_LENGTH = 24
 
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 let nextTimer: ReturnType<typeof setTimeout> | undefined
 let praiseTimer: ReturnType<typeof setTimeout> | undefined
+let listeningUiTimer: ReturnType<typeof setTimeout> | undefined
 // Invalidates in-flight recognition when the player restarts or switches screen.
 let roundToken = 0
 
@@ -42,6 +47,7 @@ function clearTimers() {
   if (feedbackTimer) clearTimeout(feedbackTimer)
   if (nextTimer) clearTimeout(nextTimer)
   if (praiseTimer) clearTimeout(praiseTimer)
+  if (listeningUiTimer) clearTimeout(listeningUiTimer)
 }
 
 function makeDeck() {
@@ -115,12 +121,18 @@ async function startListening() {
   errorMessage.value = ''
   lastTranscript.value = ''
   state.value = 'listening'
+  showListeningUi.value = false
+
+  // Open the microphone first. Anything spoken while we await TTS teardown or a
+  // previous-session reset is lost, and a short utterance is gone for good.
+  void stopSpeaking()
+  listeningUiTimer = setTimeout(() => {
+    if (token === roundToken && (state.value === 'listening' || state.value === 'checking')) {
+      showListeningUi.value = true
+    }
+  }, LISTENING_UI_DELAY_MS)
 
   try {
-    // Praise or prompt audio must not compete with the microphone, and the
-    // previous round's recognizer must be released before a new session starts.
-    await stopSpeaking()
-    if (token !== roundToken) return
     const transcripts = await listen(pack.value.locale, {
       // Follow the device's own start/stop signals so the panel matches the beeps.
       onStarted: () => {
@@ -208,7 +220,8 @@ watch(language, () => {
 })
 
 // Screen switches must never leave the app scrolled away from the score.
-watch(state, () => {
+watch(state, (value) => {
+  if (value !== 'listening' && value !== 'checking') showListeningUi.value = false
   window.scrollTo(0, 0)
 })
 
@@ -303,7 +316,7 @@ onBeforeUnmount(() => {
 
       <div class="interaction-area">
         <Transition name="fade" mode="out-in">
-          <div v-if="state === 'listening' || state === 'checking'" key="listening" class="listening-panel">
+          <div v-if="showListeningUi && (state === 'listening' || state === 'checking')" key="listening" class="listening-panel">
             <div class="mic-orbit">
               <span class="orbit orbit-one"></span>
               <span class="orbit orbit-two"></span>

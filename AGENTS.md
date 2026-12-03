@@ -72,7 +72,7 @@ States: `start → ready → listening → checking → (correct | wrong) → re
 | Handler | Behaviour |
 |---|---|
 | `startGame()` | clears timers, `roundToken++`, stops TTS, resets recognizer, zeroes score, shuffles a fresh deck, first letter, `ready` |
-| `startListening()` | guarded by state; captures `token = roundToken`; `clearTimers()`; `stopSpeaking()`; `listen(locale, {onStarted,onStopped})`; then `resetListening()`; empty transcript → friendly error; else `checking`, 280 ms pause, match |
+| `startListening()` | guarded by state; captures `token = roundToken`; `clearTimers()`; `state = 'listening'`; **opens the mic before any `await`** (`void stopSpeaking()`, no reset); listening panel appears after 500 ms (`LISTENING_UI_DELAY_MS`); `listen(locale, {onStarted,onStopped})`; then `resetListening()`; empty transcript → friendly error; else `checking`, 280 ms pause, match |
 | `handleCorrect()` | `correct`, score++, praise appears **350 ms** later (`PRAISE_DELAY_MS`) and is spoken; next letter after **2400 ms** (`CORRECT_HOLD_MS`) |
 | `handleIncorrect()` | `wrong`, back to `ready` after **1250 ms** |
 | `nextLetter()` | advances deck, reshuffles when exhausted, `ready` |
@@ -95,10 +95,20 @@ Public API: `speak(text, locale)`, `stopSpeaking()`, `resetListening()`,
 also calls `resetListening()` after every attempt.
 
 Native path:
+- **Nothing may be awaited before `start()`.** The recognizer only captures audio
+  once the service is bound, so every millisecond of setup is audio the child can
+  speak into the void. `stopSpeaking()` is fire-and-forget, there is no pre-start
+  `resetListening()`, and permission/availability/`listeningState` setup is cached
+  after the first round (`ensureNativeReady`, `ensureListeningStateListener`).
+  A warm start is a **single bridge call** (`start`); measured ~50 ms from tap on
+  the emulator. Do not reintroduce pre-start awaits or "cleanup" calls.
 - `requestPermissions()` → `available()` → `start({ maxResults: 5, partialResults: false, popup: false })`.
 - A `listeningState` listener arms the **4 s cap** (`MAX_LISTEN_MS`): on `started`
   it schedules `stop()`; on `stopped` it fires `handlers.onStopped` (the UI uses this
   to switch from "Listening…" to "Let me hear…" in sync with the device beeps).
+  Note `started` maps to Android `onBeginningOfSpeech`, so the cap bounds the
+  utterance from the moment speech is detected; a silent session is bounded by the
+  watchdog and Android's own speech timeout instead.
 - Watchdog `NATIVE_LISTEN_TIMEOUT_MS = 8000` stops a session that never resolves.
 - Up to 3 attempts. Retries (400 ms, then 800 ms) when the error is transient
   (`client side error`, `recognitionservice busy`, `audio recording error`) **or**
@@ -112,6 +122,31 @@ Native path:
 Browser path: own `SpeechRecognition` instance, `abort()` on reset, resolves `[]`
 on `onend`, one retry on Chrome's `aborted` after 300 ms. Requires a secure
 context (`localhost` or HTTPS).
+
+### Why short, quick utterances used to fail
+
+1. **Audio spoken before capture starts is lost forever.** `SpeechRecognizer`
+   starts recording only after the service is bound and `startListening()` takes
+   effect. The plugin destroys and recreates the recognizer on every `start()`, so
+   a cold round had ~500–1000 ms of dead air (TTS stop + session reset + permission
+   checks + listener registration). A child who taps and immediately says "B"
+   spoke into that gap. This is why the setup now happens once, the mic opens first,
+   and the listening animation trails by 500 ms (`LISTENING_UI_DELAY_MS`) — the
+   panel appearing roughly when audio capture actually begins.
+2. **Android endpointing needs silence.** The recognizer ends an utterance after
+   `EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS` (typically ~1 s) and applies
+   minimum-length heuristics; extremely short or clipped audio can come back as
+   `No match` / `No speech input` / empty results. The plugin sends none of these
+   extras, so they cannot be tuned app-side without patching or replacing the
+   plugin (a custom Capacitor plugin could pass lower silence/min-length values).
+3. **Forced stop.** Our 4 s cap calls `stopListening()`; it is armed on
+   `onBeginningOfSpeech`, so it bounds the utterance after speech starts, not the
+   initial wait. A child who starts speaking late is not cut off mid-word.
+
+Practical guidance for the game: the device plays its start beep when listening
+begins — prompt the child to speak *after* the beep. If recognition still misses
+very short utterances on a target device, capture a `adb logcat` line (the raw
+error is logged as `[letter-game] …`) before changing timings or thresholds.
 
 ### Plugin quirks — do not "simplify" these away
 

@@ -140,31 +140,45 @@ export async function stopSpeaking(): Promise<void> {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel()
 }
 
-async function listenOnNative(locale: string, handlers: ListenHandlers): Promise<string[]> {
+let nativeChecksPassed = false
+let listeningStateHandle: { remove: () => Promise<void> } | null = null
+let activeHandlers: ListenHandlers = {}
+let nativeCapTimer: ReturnType<typeof setTimeout> | undefined
+
+const clearNativeCap = () => {
+  if (nativeCapTimer) clearTimeout(nativeCapTimer)
+  nativeCapTimer = undefined
+}
+
+// Permission, availability and the device-signal listener are set up once per app
+// run: every skipped bridge round-trip is time the microphone is not yet open.
+async function ensureNativeReady(): Promise<void> {
+  if (nativeChecksPassed) return
   const permission = await SpeechRecognition.requestPermissions()
   if (permission.speechRecognition !== 'granted') throw new Error('permission-denied')
-
   const { available } = await SpeechRecognition.available()
   if (!available) throw new Error('recognition-unavailable')
+  nativeChecksPassed = true
+}
 
-  let capTimer: ReturnType<typeof setTimeout> | undefined
-  const clearCap = () => {
-    if (capTimer) clearTimeout(capTimer)
-    capTimer = undefined
-  }
-
-  // Follow the recognizer's own start/stop signals so the UI matches the beeps.
-  const listener = await SpeechRecognition.addListener('listeningState', (state) => {
+async function ensureListeningStateListener(): Promise<void> {
+  if (listeningStateHandle) return
+  listeningStateHandle = await SpeechRecognition.addListener('listeningState', (state) => {
     if (state.status === 'started') {
-      handlers.onStarted?.()
-      clearCap()
+      activeHandlers.onStarted?.()
+      clearNativeCap()
       // Bounded utterance: end listening instead of waiting for a device timeout.
-      capTimer = setTimeout(() => { void SpeechRecognition.stop() }, MAX_LISTEN_MS)
+      nativeCapTimer = setTimeout(() => { void SpeechRecognition.stop() }, MAX_LISTEN_MS)
       return
     }
-    clearCap()
-    handlers.onStopped?.()
+    clearNativeCap()
+    activeHandlers.onStopped?.()
   })
+}
+
+async function listenOnNative(locale: string, handlers: ListenHandlers): Promise<string[]> {
+  activeHandlers = handlers
+  await Promise.all([ensureNativeReady(), ensureListeningStateListener()])
 
   try {
     for (let attempt = 0; attempt <= NATIVE_RETRY_DELAYS_MS.length; attempt++) {
@@ -206,8 +220,7 @@ async function listenOnNative(locale: string, handlers: ListenHandlers): Promise
 
     throw new Error('recognition-start-failed')
   } finally {
-    clearCap()
-    await listener.remove()
+    clearNativeCap()
   }
 }
 
@@ -286,7 +299,9 @@ function listenOnceInBrowser(locale: string, handlers: ListenHandlers): Promise<
 }
 
 export async function listen(locale: string, handlers: ListenHandlers = {}): Promise<string[]> {
-  await resetListening()
+  // Deliberately no reset before starting: waiting on the previous session keeps
+  // the microphone closed while the child is already speaking. The plugin
+  // cancels/recreates its recognizer on start, and callers reset after each attempt.
   if (Capacitor.isNativePlatform()) return listenOnNative(locale, handlers)
 
   for (let attempt = 0; attempt < 2; attempt++) {
